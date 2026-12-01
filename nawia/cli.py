@@ -1,7 +1,7 @@
 import argparse
 import sys
 from nawia.commands import config as config_command
-from nawia.commands import web_interface, parse_folder, eager_helper
+from nawia.commands import connect, web_interface, parse_folder, eager_helper
 
 def main():
     parser = argparse.ArgumentParser(
@@ -15,6 +15,9 @@ def main():
 
     # Command for web_interface
     web_interface.add_parser(subparsers)
+
+    # Command for connecting to Nawia on a remote server
+    connect.add_parser(subparsers)
     
     # Command for parsing folders
     parse_folder.add_parser(subparsers)
