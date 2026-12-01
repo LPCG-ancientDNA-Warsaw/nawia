@@ -77,24 +77,29 @@ class ConnectCommandTests(unittest.TestCase):
 
     def test_reads_slurm_node_details_from_startup_marker(self):
         process = SimpleNamespace(
-            stdout=["srun allocated node\n", "__NAWIA_NODE__ant009\tfleotta\n"],
+            stdout=io.StringIO(
+                "srun allocated node\n"
+                "fleotta@pier23.cent1.uw.edu.pl's password: "
+                "__NAWIA_NODE__ant009\tfleotta\n"
+            ),
             poll=lambda: None,
         )
 
-        with patch("nawia.commands.connect.sys.stdout"):
+        displayed = io.StringIO()
+        with patch("nawia.commands.connect.sys.stdout", displayed):
             node, username, _, reader = connect._read_slurm_node(process, 2)
 
         reader.join(timeout=2)
         self.assertEqual((node, username), ("ant009", "fleotta"))
+        self.assertIn("fleotta@pier23.cent1.uw.edu.pl's password: ", displayed.getvalue())
 
     def test_waits_for_slurm_relay_ready_marker(self):
         process = Mock()
         process.poll.return_value = None
         output = queue.Queue()
-        output.put(
-            "fleotta@ant009's password: "
-            "channel 2: open failed: connect failed: Connection refused\n"
-        )
+        for character in "fleotta@ant009's password: ":
+            output.put(character)
+        output.put("channel 2: open failed: connect failed: Connection refused\n")
         output.put("channel 3: open failed: connect failed: Connection refused\n")
         output.put("waiting for SSH\n")
         output.put("__NAWIA_RELAY_READY__\n")

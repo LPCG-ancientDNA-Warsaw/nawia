@@ -25,6 +25,17 @@ def _filter_forward_refusals(line):
     )
 
 
+def _is_ssh_prompt(text):
+    return text.endswith(("password: ", "passphrase: ", "? "))
+
+
+def _write_ssh_output(text):
+    filtered = _filter_forward_refusals(text)
+    if filtered:
+        sys.stdout.write(filtered)
+        sys.stdout.flush()
+
+
 def _port(value):
     try:
         port = int(value)
@@ -204,14 +215,18 @@ def _read_slurm_node(process, timeout):
 
     def collect_output():
         try:
-            for line in process.stdout:
-                output.put(line)
+            while True:
+                character = process.stdout.read(1)
+                if not character:
+                    break
+                output.put(character)
         finally:
             output.put(None)
 
     reader = threading.Thread(target=collect_output, daemon=True)
     reader.start()
     deadline = time.monotonic() + timeout
+    pending = ""
 
     while time.monotonic() < deadline:
         if process.poll() is not None and output.empty():
@@ -225,18 +240,24 @@ def _read_slurm_node(process, timeout):
         if line is None:
             raise SystemExit("SSH or Slurm exited before a compute node was allocated.")
 
-        match = re.search(
-            rf"{_NODE_MARKER}([A-Za-z0-9._-]+)\s+([A-Za-z0-9._-]+)",
-            line,
-        )
-        if match:
-            return match.group(1), match.group(2), output, reader
+        pending += line
+        while "\n" in pending:
+            line, pending = pending.split("\n", 1)
+            line += "\n"
+            line = _filter_forward_refusals(line)
+            if not line:
+                continue
+            match = re.search(
+                rf"{_NODE_MARKER}([A-Za-z0-9._-]+)\s+([A-Za-z0-9._-]+)",
+                line,
+            )
+            if match:
+                return match.group(1), match.group(2), output, reader
+            _write_ssh_output(line)
 
-        line = _filter_forward_refusals(line)
-        if not line:
-            continue
-        sys.stdout.write(line)
-        sys.stdout.flush()
+        if _is_ssh_prompt(pending):
+            _write_ssh_output(pending)
+            pending = ""
 
     raise SystemExit(
         f"Slurm did not allocate a compute node within {timeout} seconds."
@@ -244,15 +265,21 @@ def _read_slurm_node(process, timeout):
 
 
 def _display_ssh_output(output):
-    for line in iter(output.get, None):
-        line = _filter_forward_refusals(line)
-        if line:
-            sys.stdout.write(line)
-            sys.stdout.flush()
+    pending = ""
+    while True:
+        character = output.get()
+        if character is None:
+            _write_ssh_output(pending)
+            return
+        pending += character
+        while "\n" in pending:
+            line, pending = pending.split("\n", 1)
+            _write_ssh_output(line + "\n")
 
 
 def _wait_for_slurm_relay(process, output, timeout):
     deadline = time.monotonic() + timeout
+    pending = ""
     while time.monotonic() < deadline:
         if process.poll() is not None and output.empty():
             raise SystemExit("SSH exited before the compute-node relay was ready.")
@@ -264,14 +291,18 @@ def _wait_for_slurm_relay(process, output, timeout):
 
         if line is None:
             raise SystemExit("SSH exited before the compute-node relay was ready.")
-        line = _filter_forward_refusals(line)
-        if _RELAY_MARKER in line:
-            return
+        pending += line
+        while "\n" in pending:
+            line, pending = pending.split("\n", 1)
+            line += "\n"
+            line = _filter_forward_refusals(line)
+            if _RELAY_MARKER in line:
+                return
+            _write_ssh_output(line)
 
-        if not line:
-            continue
-        sys.stdout.write(line)
-        sys.stdout.flush()
+        if _is_ssh_prompt(pending):
+            _write_ssh_output(pending)
+            pending = ""
 
     raise SystemExit(f"SSH relay did not become ready within {timeout} seconds.")
 
