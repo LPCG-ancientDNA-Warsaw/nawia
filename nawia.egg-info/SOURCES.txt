@@ -12,6 +12,7 @@ nawia.egg-info/entry_points.txt
 nawia.egg-info/requires.txt
 nawia.egg-info/top_level.txt
 nawia/commands/config.py
+nawia/commands/connect.py
 nawia/commands/eager_helper.py
 nawia/commands/parse_folder.py
 nawia/commands/web_interface.py
@@ -27,3 +28,4 @@ nawia/resources/templates/default_schema.sql
 nawia/resources/templates/lab_data_excel_upload.xlsx
 tests/test_configuration.py
 tests/test_configuration_cli.py
+tests/test_connect_cli.py

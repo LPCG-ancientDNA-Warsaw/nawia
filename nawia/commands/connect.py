@@ -238,7 +238,10 @@ def _run_slurm(args):
         )
         output_reader.start()
 
-        print("Opening the SSH tunnel through the login server...")
+        print(
+            "Opening the SSH tunnel through the login server. "
+            "Enter your pier23 password again if prompted; the node may prompt too."
+        )
         tunnel_command = _slurm_tunnel_command(args, node, username)
         try:
             tunnel_process = subprocess.Popen(tunnel_command)
