@@ -7,6 +7,8 @@ import subprocess
 import sys
 import threading
 import time
+from urllib.error import URLError
+from urllib.request import urlopen
 import webbrowser
 
 
@@ -89,11 +91,8 @@ def _slurm_start_command(remote_port):
 
 
 def _slurm_tunnel_command(args, node, username):
-    jump_destination = args.destination
-    if args.ssh_port != 22:
-        jump_destination = f"{jump_destination}:{args.ssh_port}"
-
-    command = [
+    relay_port = args.remote_port + 1 if args.remote_port < 65535 else args.remote_port - 1
+    inner_ssh = [
         "ssh",
         "-N",
         "-o",
@@ -101,14 +100,26 @@ def _slurm_tunnel_command(args, node, username):
         "-o",
         "ConnectTimeout=15",
         "-L",
-        f"127.0.0.1:{args.local_port}:127.0.0.1:{args.remote_port}",
-        "-J",
-        jump_destination,
+        f"127.0.0.1:{relay_port}:127.0.0.1:{args.remote_port}",
         f"{username}@{node}",
     ]
     if getattr(args, "ssh_verbose", False):
-        command.insert(1, "-v")
-    return command
+        inner_ssh.insert(1, "-v")
+
+    return [
+        "ssh",
+        "-tt",
+        "-o",
+        "ExitOnForwardFailure=yes",
+        "-o",
+        "ConnectTimeout=15",
+        "-L",
+        f"127.0.0.1:{args.local_port}:127.0.0.1:{relay_port}",
+        "-p",
+        str(args.ssh_port),
+        args.destination,
+        " ".join(shlex.quote(argument) for argument in inner_ssh),
+    ]
 
 
 def _read_slurm_node(process, timeout):
@@ -173,9 +184,10 @@ def _wait_for_slurm_forward(app_process, tunnel_process, local_port, timeout):
             )
 
         try:
-            with socket.create_connection(("127.0.0.1", local_port), timeout=0.5):
-                return
-        except OSError:
+            with urlopen(f"http://127.0.0.1:{local_port}/", timeout=1) as response:
+                if response.status < 500:
+                    return
+        except (OSError, URLError):
             time.sleep(0.25)
 
     raise SystemExit(

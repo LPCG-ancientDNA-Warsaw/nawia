@@ -27,16 +27,17 @@ class ConnectCommandTests(unittest.TestCase):
             connect._slurm_tunnel_command(args, "ant009", "fleotta"),
             [
                 "ssh",
-                "-N",
+                "-tt",
                 "-o",
                 "ExitOnForwardFailure=yes",
                 "-o",
                 "ConnectTimeout=15",
                 "-L",
-                "127.0.0.1:8501:127.0.0.1:8502",
-                "-J",
+                "127.0.0.1:8501:127.0.0.1:8503",
+                "-p",
+                "22",
                 "researcher@pier23.cent1.uw.edu.pl",
-                "fleotta@ant009",
+                "ssh -N -o ExitOnForwardFailure=yes -o ConnectTimeout=15 -L 127.0.0.1:8503:127.0.0.1:8502 fleotta@ant009",
             ],
         )
 
@@ -51,7 +52,21 @@ class ConnectCommandTests(unittest.TestCase):
 
         command = connect._slurm_tunnel_command(args, "ant009", "fleotta")
 
-        self.assertEqual(command[0:3], ["ssh", "-v", "-N"])
+        self.assertIn("ssh -v -N", command[-1])
+
+    def test_waits_for_streamlit_http_response_before_reporting_ready(self):
+        app_process = Mock()
+        app_process.poll.return_value = None
+        tunnel_process = Mock()
+        tunnel_process.poll.return_value = None
+        response = Mock()
+        response.status = 200
+
+        with patch("nawia.commands.connect.urlopen") as open_url:
+            open_url.return_value.__enter__.return_value = response
+            connect._wait_for_slurm_forward(app_process, tunnel_process, 8501, 1)
+
+        open_url.assert_called_once_with("http://127.0.0.1:8501/", timeout=1)
 
     def test_reads_slurm_node_details_from_startup_marker(self):
         process = SimpleNamespace(
