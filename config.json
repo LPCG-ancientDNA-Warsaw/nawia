@@ -1,7 +1,7 @@
 {
   "database": {
     "db_name": "lpcgdb01",
-    "host": "localhost",
+    "host": "dbengine003.cent.uw.edu.pl",
     "port": "5432",
     "type": "postgresql",
     "configuration" : 1,
