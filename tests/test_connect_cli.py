@@ -20,6 +20,7 @@ class ConnectCommandTests(unittest.TestCase):
             ssh_port=22,
             local_port=8501,
             remote_port=8502,
+            ssh_verbose=False,
         )
 
         self.assertEqual(
@@ -29,6 +30,8 @@ class ConnectCommandTests(unittest.TestCase):
                 "-N",
                 "-o",
                 "ExitOnForwardFailure=yes",
+                "-o",
+                "ConnectTimeout=15",
                 "-L",
                 "127.0.0.1:8501:127.0.0.1:8502",
                 "-J",
@@ -36,6 +39,19 @@ class ConnectCommandTests(unittest.TestCase):
                 "fleotta@ant009",
             ],
         )
+
+    def test_adds_verbose_output_to_slurm_tunnel_when_requested(self):
+        args = SimpleNamespace(
+            destination="researcher@pier23.cent1.uw.edu.pl",
+            ssh_port=22,
+            local_port=8501,
+            remote_port=8502,
+            ssh_verbose=True,
+        )
+
+        command = connect._slurm_tunnel_command(args, "ant009", "fleotta")
+
+        self.assertEqual(command[0:3], ["ssh", "-v", "-N"])
 
     def test_reads_slurm_node_details_from_startup_marker(self):
         process = SimpleNamespace(

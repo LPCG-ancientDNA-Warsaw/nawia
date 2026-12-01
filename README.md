@@ -145,7 +145,8 @@ can be changed with `--remote-port` if it is already in use; for example, run
 The login server needs SSH and Slurm client access, but does not need to run
 Nawia or Python 3. Nawia must be available as `nawia` from a login shell on
 the allocated compute node, and your SSH configuration must allow the launcher
-to reach that node through the login server.
+to reach that node through the login server. If tunnel setup fails, add
+`--ssh-verbose` to see SSH connection diagnostics.
 
 If you do not want Nawia installed on the PC, run this SSH command instead:
 

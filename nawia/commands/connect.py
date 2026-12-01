@@ -48,6 +48,11 @@ def add_parser(subparsers):
         default=600,
         help="Seconds to wait for Slurm to allocate a node (default: 600)",
     )
+    parser.add_argument(
+        "--ssh-verbose",
+        action="store_true",
+        help="Show SSH diagnostics while connecting",
+    )
     parser.set_defaults(func=run)
 
 
@@ -88,17 +93,22 @@ def _slurm_tunnel_command(args, node, username):
     if args.ssh_port != 22:
         jump_destination = f"{jump_destination}:{args.ssh_port}"
 
-    return [
+    command = [
         "ssh",
         "-N",
         "-o",
         "ExitOnForwardFailure=yes",
+        "-o",
+        "ConnectTimeout=15",
         "-L",
         f"127.0.0.1:{args.local_port}:127.0.0.1:{args.remote_port}",
         "-J",
         jump_destination,
         f"{username}@{node}",
     ]
+    if getattr(args, "ssh_verbose", False):
+        command.insert(1, "-v")
+    return command
 
 
 def _read_slurm_node(process, timeout):
@@ -207,6 +217,7 @@ def _run_slurm(args):
     try:
         print("Requesting a Slurm compute node and starting Nawia...")
         node, username, output, _ = _read_slurm_node(app_process, args.slurm_timeout)
+        print(f"Allocated compute node: {node}")
         output_reader = threading.Thread(
             target=_display_ssh_output, args=(output,), daemon=True
         )
