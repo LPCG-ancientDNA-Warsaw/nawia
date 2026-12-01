@@ -91,14 +91,21 @@ class ConnectCommandTests(unittest.TestCase):
         process = Mock()
         process.poll.return_value = None
         output = queue.Queue()
-        output.put("channel 2: open failed: connect failed: Connection refused\n")
+        output.put(
+            "fleotta@ant009's password: "
+            "channel 2: open failed: connect failed: Connection refused\n"
+        )
+        output.put("channel 3: open failed: connect failed: Connection refused\n")
         output.put("waiting for SSH\n")
         output.put("__NAWIA_RELAY_READY__\n")
         displayed = io.StringIO()
 
         with patch("nawia.commands.connect.sys.stdout", displayed):
             connect._wait_for_slurm_relay(process, output, 1)
-        self.assertEqual(displayed.getvalue(), "waiting for SSH\n")
+        self.assertEqual(
+            displayed.getvalue(),
+            "fleotta@ant009's password: waiting for SSH\n",
+        )
 
     def test_slurm_relay_reports_ssh_exit_before_ready(self):
         process = Mock()

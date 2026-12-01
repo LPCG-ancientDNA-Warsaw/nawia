@@ -17,11 +17,12 @@ _RELAY_MARKER = "__NAWIA_RELAY_READY__"
 _SLURM_RELAY_TIMEOUT = 300
 
 
-def _is_forward_refusal(line):
-    return re.search(
-        r"channel \d+: open failed: connect failed: Connection refused",
+def _filter_forward_refusals(line):
+    return re.sub(
+        r"channel \d+: open failed: connect failed: Connection refused(?:\r?\n)?",
+        "",
         line,
-    ) is not None
+    )
 
 
 def _port(value):
@@ -231,7 +232,8 @@ def _read_slurm_node(process, timeout):
         if match:
             return match.group(1), match.group(2), output, reader
 
-        if _is_forward_refusal(line):
+        line = _filter_forward_refusals(line)
+        if not line:
             continue
         sys.stdout.write(line)
         sys.stdout.flush()
@@ -243,10 +245,10 @@ def _read_slurm_node(process, timeout):
 
 def _display_ssh_output(output):
     for line in iter(output.get, None):
-        if _is_forward_refusal(line):
-            continue
-        sys.stdout.write(line)
-        sys.stdout.flush()
+        line = _filter_forward_refusals(line)
+        if line:
+            sys.stdout.write(line)
+            sys.stdout.flush()
 
 
 def _wait_for_slurm_relay(process, output, timeout):
@@ -262,10 +264,11 @@ def _wait_for_slurm_relay(process, output, timeout):
 
         if line is None:
             raise SystemExit("SSH exited before the compute-node relay was ready.")
+        line = _filter_forward_refusals(line)
         if _RELAY_MARKER in line:
             return
 
-        if _is_forward_refusal(line):
+        if not line:
             continue
         sys.stdout.write(line)
         sys.stdout.flush()
