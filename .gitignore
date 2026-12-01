@@ -1,5 +1,5 @@
 .env
-*/kampos/__pycache__
+*/nawia/__pycache__
 *.log
 sql/seed_db.sql
 tests/test_upload_excel.xlsx
@@ -11,3 +11,4 @@ settings.json
 !default*xlsx
 !*_upload.xlsx
 *.pyc
+build/
