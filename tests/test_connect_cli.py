@@ -6,6 +6,49 @@ from nawia.commands import connect, web_interface
 
 
 class ConnectCommandTests(unittest.TestCase):
+    def test_builds_slurm_compute_node_command(self):
+        command = connect._slurm_start_command(8502)
+
+        self.assertIn("srun -N1 -c1 --mem=1G --pty bash -lic", command)
+        self.assertIn("__NAWIA_NODE__", command)
+        self.assertIn("nawia web_interface --port 8502", command)
+        self.assertIn("--address 127.0.0.1 --headless", command)
+
+    def test_builds_compute_node_tunnel_through_login_host(self):
+        args = SimpleNamespace(
+            destination="researcher@pier23.cent1.uw.edu.pl",
+            ssh_port=22,
+            local_port=8501,
+            remote_port=8502,
+        )
+
+        self.assertEqual(
+            connect._slurm_tunnel_command(args, "ant009", "fleotta"),
+            [
+                "ssh",
+                "-N",
+                "-o",
+                "ExitOnForwardFailure=yes",
+                "-L",
+                "127.0.0.1:8501:127.0.0.1:8502",
+                "-J",
+                "researcher@pier23.cent1.uw.edu.pl",
+                "fleotta@ant009",
+            ],
+        )
+
+    def test_reads_slurm_node_details_from_startup_marker(self):
+        process = SimpleNamespace(
+            stdout=["srun allocated node\n", "__NAWIA_NODE__ant009\tfleotta\n"],
+            poll=lambda: None,
+        )
+
+        with patch("nawia.commands.connect.sys.stdout"):
+            node, username, _, reader = connect._read_slurm_node(process, 2)
+
+        reader.join(timeout=2)
+        self.assertEqual((node, username), ("ant009", "fleotta"))
+
     def test_builds_ssh_forward_and_opens_local_web_interface(self):
         process = Mock()
         process.poll.return_value = 0

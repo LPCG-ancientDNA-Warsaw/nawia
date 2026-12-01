@@ -14,6 +14,10 @@ python -m pip install "git+https://github.com/LPCG-ancientDNA-Warsaw/nawia.git@m
 
 On Windows, `py -m pip` can be used instead of `python -m pip`.
 
+The Git install is needed on the server to run the web app. On a PC, it is
+needed only if you want to use the `nawia connect` helper; a direct SSH command
+is also documented below and does not require installing Nawia on the PC.
+
 For development, clone the repository and install it in editable mode:
 
 ```bash
@@ -87,6 +91,20 @@ database, and SSH forwards the web interface to your PC.
 The config used by the remote app must be on the server. A config on your PC
 does not automatically configure the remote copy.
 
+### One shared config for separate researcher accounts
+
+By default, each Linux account has its own config at
+`~/.config/nawia/config.json`. To avoid maintaining a separate copy for every
+researcher, have the server administrator place one config in a shared
+location, such as the shared folder we already have for sequencing data, and 
+set `NAWIA_CONFIG` to that path for every remote Nawia process. The file should 
+be readable by the researchers and writable only by whoever maintains the shared settings.
+
+After that, an administrator updates the shared file once and all new Nawia
+sessions use the update; restart an already-running session to reload it. The
+config does not contain database passwords: each researcher enters their own
+PostgreSQL credentials in the web app.
+
 ### Each time you connect
 
 Install the updated Nawia package on your PC, then run:
@@ -107,6 +125,40 @@ nawia connect <your-Anthill-username>@pier23.cent1.uw.edu.pl --local-port 8502
 
 `--ssh-port`, `--local-port`, `--remote-port`, and `--startup-timeout` are
 available; see `nawia connect --help`.
+
+### Starting Nawia on a Slurm compute node
+
+If the login server does not have a supported Python version (like anthill 3.0...)
+but Nawia is available in the compute-node login environment, use the Slurm option from
+your PC:
+
+```bash
+nawia connect --slurm <your-Anthill-username>@pier23.cent1.uw.edu.pl --remote-port 8502
+```
+
+This requests one node with one CPU and 1 GB of memory, starts Nawia there,
+then automatically creates the SSH tunnel and opens the page in your browser.
+You do not need a second terminal or a separate manual tunnel. The remote port
+can be changed with `--remote-port` if it is already in use; for example, run
+`nawia web_interface --port 8502` when testing Nawia directly on a node.
+
+The login server needs SSH and Slurm client access, but does not need to run
+Nawia or Python 3. Nawia must be available as `nawia` from a login shell on
+the allocated compute node, and your SSH configuration must allow the launcher
+to reach that node through the login server.
+
+If you do not want Nawia installed on the PC, run this SSH command instead:
+
+```bash
+ssh -t -o ExitOnForwardFailure=yes \
+  -L 8501:127.0.0.1:8501 \
+  <your-Anthill-username>@pier23.cent1.uw.edu.pl \
+  "nawia web_interface --port 8501 --address 127.0.0.1 --headless"
+```
+
+Then open `http://127.0.0.1:8501` in your browser. Keep the terminal open
+while using the app. Unlike `nawia connect`, this direct SSH method does not
+open the browser automatically.
 
 If Nawia is already running on the same computer as the database (or an SSH
 tunnel is already open), start the local web app with:
