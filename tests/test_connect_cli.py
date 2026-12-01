@@ -1,3 +1,4 @@
+import io
 import queue
 import unittest
 from types import SimpleNamespace
@@ -38,6 +39,8 @@ class ConnectCommandTests(unittest.TestCase):
         self.assertIn("bash -lc", command[9])
         self.assertIn("ssh -v -E", command[9])
         self.assertIn('"$node_user@$node"', command[9])
+        self.assertIn("ConnectTimeout=60", command[9])
+        self.assertIn("deadline=$((SECONDS + 300))", command[9])
         self.assertIn("__NAWIA_RELAY_READY__", command[9])
         self.assertLess(
             command[9].index("__NAWIA_RELAY_READY__"),
@@ -88,11 +91,14 @@ class ConnectCommandTests(unittest.TestCase):
         process = Mock()
         process.poll.return_value = None
         output = queue.Queue()
+        output.put("channel 2: open failed: connect failed: Connection refused\n")
         output.put("waiting for SSH\n")
         output.put("__NAWIA_RELAY_READY__\n")
+        displayed = io.StringIO()
 
-        with patch("nawia.commands.connect.sys.stdout"):
+        with patch("nawia.commands.connect.sys.stdout", displayed):
             connect._wait_for_slurm_relay(process, output, 1)
+        self.assertEqual(displayed.getvalue(), "waiting for SSH\n")
 
     def test_slurm_relay_reports_ssh_exit_before_ready(self):
         process = Mock()

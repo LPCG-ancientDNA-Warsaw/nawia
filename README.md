@@ -149,10 +149,13 @@ the login server to the allocated node. Nawia uses one SSH connection from
 your PC to the login server, so it does not ask for your login-server password
 again to open a separate tunnel. The login server's SSH connection to the
 compute node may still require node credentials, depending on the cluster's
-SSH configuration. On first connection to a node, verify its host key
-fingerprint against the cluster's trusted documentation or administrator
-before accepting it. If tunnel setup fails, add `--ssh-verbose` to see SSH
-connection diagnostics.
+SSH configuration. Nawia identifies the node before that SSH attempt and
+allows up to five minutes for the tunnel to authenticate. Password input is
+not echoed; press Ctrl+C to cancel. Temporary connection-refused messages
+while the tunnel is being established are suppressed. On first connection to
+a node, verify its host key fingerprint against the cluster's trusted
+documentation or administrator before accepting it. If tunnel setup fails,
+add `--ssh-verbose` to see SSH connection diagnostics.
 
 If you do not want Nawia installed on the PC, run this SSH command instead:
 

@@ -14,6 +14,14 @@ import webbrowser
 
 _NODE_MARKER = "__NAWIA_NODE__"
 _RELAY_MARKER = "__NAWIA_RELAY_READY__"
+_SLURM_RELAY_TIMEOUT = 300
+
+
+def _is_forward_refusal(line):
+    return re.search(
+        r"channel \d+: open failed: connect failed: Connection refused",
+        line,
+    ) is not None
 
 
 def _port(value):
@@ -138,13 +146,13 @@ node=$(head -n 1 "$node_file")
 node_user=$(id -un)
 printf '{_NODE_MARKER}%s\\t%s\\n' "$node" "$node_user"
 ssh_args=(ssh -v -E "$ssh_log" -N -o ExitOnForwardFailure=yes \\
-  -o ConnectTimeout=15 -L "127.0.0.1:{relay_port}:127.0.0.1:{args.remote_port}" \\
+-o ConnectTimeout=60 -L "127.0.0.1:{relay_port}:127.0.0.1:{args.remote_port}" \\
   "$node_user@$node")
 "${{ssh_args[@]}}" &
 ssh_pid=$!
 {ssh_verbose_tail}
 ready_line="Local forwarding listening on 127.0.0.1 port {relay_port}."
-deadline=$((SECONDS + {args.startup_timeout}))
+deadline=$((SECONDS + {_SLURM_RELAY_TIMEOUT}))
 while ! grep -Fq "$ready_line" "$ssh_log"; do
   if ! kill -0 "$ssh_pid" 2>/dev/null; then
     wait "$ssh_pid"
@@ -223,6 +231,8 @@ def _read_slurm_node(process, timeout):
         if match:
             return match.group(1), match.group(2), output, reader
 
+        if _is_forward_refusal(line):
+            continue
         sys.stdout.write(line)
         sys.stdout.flush()
 
@@ -233,6 +243,8 @@ def _read_slurm_node(process, timeout):
 
 def _display_ssh_output(output):
     for line in iter(output.get, None):
+        if _is_forward_refusal(line):
+            continue
         sys.stdout.write(line)
         sys.stdout.flush()
 
@@ -253,6 +265,8 @@ def _wait_for_slurm_relay(process, output, timeout):
         if _RELAY_MARKER in line:
             return
 
+        if _is_forward_refusal(line):
+            continue
         sys.stdout.write(line)
         sys.stdout.flush()
 
@@ -299,13 +313,16 @@ def _run_slurm(args):
 
     try:
         print("Requesting a Slurm compute node and starting Nawia...")
-        node, _, output, _ = _read_slurm_node(app_process, args.slurm_timeout)
+        node, username, output, _ = _read_slurm_node(app_process, args.slurm_timeout)
         print(f"Allocated compute node: {node}")
         print(
-            "Opening the SSH tunnel through the login server. On first connection, "
-            "verify the compute-node SSH host key before accepting it."
+            f"Checking SSH access to {username}@{node} for the tunnel. "
+            "SSH will try configured key-based methods first; if it requests a "
+            "password, it is for this compute node. Password input is hidden. "
+            "Verify any first-time host-key prompt before accepting it; press "
+            "Ctrl+C to cancel."
         )
-        _wait_for_slurm_relay(app_process, output, args.startup_timeout)
+        _wait_for_slurm_relay(app_process, output, _SLURM_RELAY_TIMEOUT)
         output_reader = threading.Thread(
             target=_display_ssh_output, args=(output,), daemon=True
         )
