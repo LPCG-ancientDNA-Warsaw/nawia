@@ -145,8 +145,11 @@ can be changed with `--remote-port` if it is already in use; for example, run
 The login server needs SSH and Slurm client access, but does not need to run
 Nawia or Python 3. Nawia must be available as `nawia` from a login shell on
 the allocated compute node, and your login account must be able to SSH from
-the login server to the allocated node. SSH may prompt for your credentials.
-If tunnel setup fails, add `--ssh-verbose` to see SSH connection diagnostics.
+the login server to the allocated node. SSH may prompt for your credentials
+and, on first connection to a node, to verify its host key. Verify the
+fingerprint against the cluster's trusted documentation or administrator
+before accepting it. If tunnel setup fails, add `--ssh-verbose` to see SSH
+connection diagnostics.
 
 If you do not want Nawia installed on the PC, run this SSH command instead:
 

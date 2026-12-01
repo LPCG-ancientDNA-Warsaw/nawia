@@ -240,7 +240,8 @@ def _run_slurm(args):
 
         print(
             "Opening the SSH tunnel through the login server. "
-            "Enter your pier23 password again if prompted; the node may prompt too."
+            "Enter your pier23 password again if prompted. On first connection, "
+            "verify the compute-node SSH host key before accepting it."
         )
         tunnel_command = _slurm_tunnel_command(args, node, username)
         try:
