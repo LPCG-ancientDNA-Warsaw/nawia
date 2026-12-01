@@ -52,6 +52,7 @@ class ConnectCommandTests(unittest.TestCase):
 
         command = connect._slurm_tunnel_command(args, "ant009", "fleotta")
 
+        self.assertEqual(command[0:3], ["ssh", "-v", "-tt"])
         self.assertIn("ssh -v -N", command[-1])
 
     def test_waits_for_streamlit_http_response_before_reporting_ready(self):

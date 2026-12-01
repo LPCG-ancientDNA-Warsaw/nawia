@@ -106,7 +106,7 @@ def _slurm_tunnel_command(args, node, username):
     if getattr(args, "ssh_verbose", False):
         inner_ssh.insert(1, "-v")
 
-    return [
+    command = [
         "ssh",
         "-tt",
         "-o",
@@ -120,6 +120,9 @@ def _slurm_tunnel_command(args, node, username):
         args.destination,
         " ".join(shlex.quote(argument) for argument in inner_ssh),
     ]
+    if getattr(args, "ssh_verbose", False):
+        command.insert(1, "-v")
+    return command
 
 
 def _read_slurm_node(process, timeout):
@@ -235,6 +238,7 @@ def _run_slurm(args):
         )
         output_reader.start()
 
+        print("Opening the SSH tunnel through the login server...")
         tunnel_command = _slurm_tunnel_command(args, node, username)
         try:
             tunnel_process = subprocess.Popen(tunnel_command)
