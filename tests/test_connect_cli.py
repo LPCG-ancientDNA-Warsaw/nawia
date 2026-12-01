@@ -1,3 +1,4 @@
+import queue
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -6,66 +7,64 @@ from nawia.commands import connect, web_interface
 
 
 class ConnectCommandTests(unittest.TestCase):
-    def test_builds_slurm_compute_node_command(self):
-        command = connect._slurm_start_command(8502)
-
-        self.assertIn("srun -N1 -c1 --mem=1G --pty bash -lic", command)
-        self.assertIn("__NAWIA_NODE__", command)
-        self.assertIn("nawia web_interface --port 8502", command)
-        self.assertIn("--address 127.0.0.1 --headless", command)
-
-    def test_builds_compute_node_tunnel_through_login_host(self):
+    def test_builds_single_slurm_ssh_with_local_forward(self):
         args = SimpleNamespace(
             destination="researcher@pier23.cent1.uw.edu.pl",
             ssh_port=22,
             local_port=8501,
             remote_port=8502,
+            startup_timeout=60,
+            slurm_timeout=600,
             ssh_verbose=False,
         )
 
+        command = connect._slurm_ssh_command(args)
+
         self.assertEqual(
-            connect._slurm_tunnel_command(args, "ant009", "fleotta"),
+            command[:8],
             [
                 "ssh",
                 "-tt",
                 "-o",
                 "ExitOnForwardFailure=yes",
-                "-o",
-                "ConnectTimeout=15",
                 "-L",
                 "127.0.0.1:8501:127.0.0.1:8503",
                 "-p",
                 "22",
-                "researcher@pier23.cent1.uw.edu.pl",
-                "ssh -N -o ExitOnForwardFailure=yes -o ConnectTimeout=15 -L 127.0.0.1:8503:127.0.0.1:8502 fleotta@ant009",
             ],
         )
+        self.assertEqual(command[8], "researcher@pier23.cent1.uw.edu.pl")
+        self.assertIn("srun -N1 -c1 --mem=1G --input=none", command[9])
+        self.assertIn("bash -lc", command[9])
+        self.assertIn("ssh -v -E", command[9])
+        self.assertIn('"$node_user@$node"', command[9])
+        self.assertIn("__NAWIA_RELAY_READY__", command[9])
 
-    def test_adds_verbose_output_to_slurm_tunnel_when_requested(self):
+    def test_adds_local_ssh_diagnostics_when_requested(self):
         args = SimpleNamespace(
             destination="researcher@pier23.cent1.uw.edu.pl",
             ssh_port=22,
             local_port=8501,
             remote_port=8502,
+            startup_timeout=60,
+            slurm_timeout=600,
             ssh_verbose=True,
         )
 
-        command = connect._slurm_tunnel_command(args, "ant009", "fleotta")
+        command = connect._slurm_ssh_command(args)
 
         self.assertEqual(command[0:3], ["ssh", "-v", "-tt"])
-        self.assertIn("ssh -v -N", command[-1])
+        self.assertIn('tail -n +1 -f "$ssh_log"', command[-1])
 
     def test_waits_for_streamlit_http_response_before_reporting_ready(self):
         app_process = Mock()
         app_process.poll.return_value = None
-        tunnel_process = Mock()
-        tunnel_process.poll.return_value = None
         response = Mock()
         response.status = 200
 
         with patch("nawia.commands.connect.urlopen") as open_url:
             open_url.return_value.__enter__.return_value = response
-            connect._wait_for_slurm_forward(app_process, tunnel_process, 8501, 1)
+            connect._wait_for_slurm_forward(app_process, 8501, 1)
 
         open_url.assert_called_once_with("http://127.0.0.1:8501/", timeout=1)
 
@@ -80,6 +79,25 @@ class ConnectCommandTests(unittest.TestCase):
 
         reader.join(timeout=2)
         self.assertEqual((node, username), ("ant009", "fleotta"))
+
+    def test_waits_for_slurm_relay_ready_marker(self):
+        process = Mock()
+        process.poll.return_value = None
+        output = queue.Queue()
+        output.put("waiting for SSH\n")
+        output.put("__NAWIA_RELAY_READY__\n")
+
+        with patch("nawia.commands.connect.sys.stdout"):
+            connect._wait_for_slurm_relay(process, output, 1)
+
+    def test_slurm_relay_reports_ssh_exit_before_ready(self):
+        process = Mock()
+        process.poll.return_value = 255
+        output = queue.Queue()
+        output.put(None)
+
+        with self.assertRaisesRegex(SystemExit, "SSH exited before"):
+            connect._wait_for_slurm_relay(process, output, 1)
 
     def test_builds_ssh_forward_and_opens_local_web_interface(self):
         process = Mock()

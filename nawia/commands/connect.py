@@ -13,6 +13,7 @@ import webbrowser
 
 
 _NODE_MARKER = "__NAWIA_NODE__"
+_RELAY_MARKER = "__NAWIA_RELAY_READY__"
 
 
 def _port(value):
@@ -77,48 +78,112 @@ def _wait_for_forward(process, local_port, timeout):
     )
 
 
-def _slurm_start_command(remote_port):
-    node_report = (
-        f"printf '{_NODE_MARKER}%s\\t%s\\n' "
-        '"$(hostname -f 2>/dev/null || hostname)" "$(id -un)"; '
-    )
-    start_app = (
-        f"exec nawia web_interface --port {remote_port} "
+def _slurm_relay_port(remote_port):
+    return remote_port + 1 if remote_port < 65535 else remote_port - 1
+
+
+def _slurm_remote_command(args):
+    relay_port = _slurm_relay_port(args.remote_port)
+    node_script = (
+        'printf "%s\\n" "$(hostname -f 2>/dev/null || hostname)" '
+        '> "$NAWIA_NODE_FILE"; '
+        f"exec nawia web_interface --port {args.remote_port} "
         "--address 127.0.0.1 --headless"
     )
-    node_script = node_report + start_app
-    return "srun -N1 -c1 --mem=1G --pty bash -lic " + shlex.quote(node_script)
-
-
-def _slurm_tunnel_command(args, node, username):
-    relay_port = args.remote_port + 1 if args.remote_port < 65535 else args.remote_port - 1
-    inner_ssh = [
-        "ssh",
-        "-N",
-        "-o",
-        "ExitOnForwardFailure=yes",
-        "-o",
-        "ConnectTimeout=15",
-        "-L",
-        f"127.0.0.1:{relay_port}:127.0.0.1:{args.remote_port}",
-        f"{username}@{node}",
-    ]
+    ssh_verbose_tail = ""
     if getattr(args, "ssh_verbose", False):
-        inner_ssh.insert(1, "-v")
+        ssh_verbose_tail = 'tail -n +1 -f "$ssh_log" >&2 & ssh_tail_pid=$!'
 
+    script = f"""set -u
+node_file=
+app_log=
+ssh_log=
+srun_pid=
+ssh_pid=
+app_tail_pid=
+ssh_tail_pid=
+cleanup() {{
+  for pid in "$ssh_pid" "$app_tail_pid" "$ssh_tail_pid" "$srun_pid"; do
+    if [ -n "$pid" ]; then
+      kill "$pid" 2>/dev/null || true
+      wait "$pid" 2>/dev/null || true
+    fi
+  done
+  rm -f -- "$node_file" "$app_log" "$ssh_log"
+}}
+trap cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+node_file=$(mktemp "$HOME/.nawia-node.XXXXXX") || exit 1
+app_log=$(mktemp "${{TMPDIR:-/tmp}}/nawia-connect.XXXXXX") || exit 1
+ssh_log=$(mktemp "${{TMPDIR:-/tmp}}/nawia-ssh.XXXXXX") || exit 1
+export NAWIA_NODE_FILE="$node_file"
+srun -N1 -c1 --mem=1G --input=none --export=ALL,NAWIA_NODE_FILE \\
+  bash -lc {shlex.quote(node_script)} >"$app_log" 2>&1 &
+srun_pid=$!
+deadline=$((SECONDS + {args.slurm_timeout}))
+while [ ! -s "$node_file" ]; do
+  if ! kill -0 "$srun_pid" 2>/dev/null; then
+    cat "$app_log"
+    exit 1
+  fi
+  if [ "$SECONDS" -ge "$deadline" ]; then
+    printf '%s\\n' 'Slurm did not allocate a compute node before the timeout.' >&2
+    exit 1
+  fi
+  sleep 0.25
+done
+node=$(head -n 1 "$node_file")
+node_user=$(id -un)
+printf '{_NODE_MARKER}%s\\t%s\\n' "$node" "$node_user"
+tail -n +1 -f "$app_log" &
+app_tail_pid=$!
+ssh_args=(ssh -v -E "$ssh_log" -N -o ExitOnForwardFailure=yes \\
+  -o ConnectTimeout=15 -L "127.0.0.1:{relay_port}:127.0.0.1:{args.remote_port}" \\
+  "$node_user@$node")
+"${{ssh_args[@]}}" &
+ssh_pid=$!
+{ssh_verbose_tail}
+ready_line="Local forwarding listening on 127.0.0.1 port {relay_port}."
+deadline=$((SECONDS + {args.startup_timeout}))
+while ! grep -Fq "$ready_line" "$ssh_log"; do
+  if ! kill -0 "$ssh_pid" 2>/dev/null; then
+    wait "$ssh_pid"
+    ssh_status=$?
+    ssh_pid=
+    cat "$ssh_log" >&2
+    exit "$ssh_status"
+  fi
+  if [ "$SECONDS" -ge "$deadline" ]; then
+    cat "$ssh_log" >&2
+    printf '%s\\n' 'SSH relay did not become ready before the timeout.' >&2
+    exit 1
+  fi
+  sleep 0.25
+done
+printf '%s\\n' '{_RELAY_MARKER}'
+wait "$ssh_pid"
+ssh_status=$?
+ssh_pid=
+exit "$ssh_status"
+"""
+    return "bash -lc " + shlex.quote(script)
+
+
+def _slurm_ssh_command(args):
+    relay_port = _slurm_relay_port(args.remote_port)
     command = [
         "ssh",
         "-tt",
         "-o",
         "ExitOnForwardFailure=yes",
-        "-o",
-        "ConnectTimeout=15",
         "-L",
         f"127.0.0.1:{args.local_port}:127.0.0.1:{relay_port}",
         "-p",
         str(args.ssh_port),
         args.destination,
-        " ".join(shlex.quote(argument) for argument in inner_ssh),
+        _slurm_remote_command(args),
     ]
     if getattr(args, "ssh_verbose", False):
         command.insert(1, "-v")
@@ -172,18 +237,35 @@ def _display_ssh_output(output):
         sys.stdout.flush()
 
 
-def _wait_for_slurm_forward(app_process, tunnel_process, local_port, timeout):
+def _wait_for_slurm_relay(process, output, timeout):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if process.poll() is not None and output.empty():
+            raise SystemExit("SSH exited before the compute-node relay was ready.")
+
+        try:
+            line = output.get(timeout=min(0.25, max(0, deadline - time.monotonic())))
+        except queue.Empty:
+            continue
+
+        if line is None:
+            raise SystemExit("SSH exited before the compute-node relay was ready.")
+        if _RELAY_MARKER in line:
+            return
+
+        sys.stdout.write(line)
+        sys.stdout.flush()
+
+    raise SystemExit(f"SSH relay did not become ready within {timeout} seconds.")
+
+
+def _wait_for_slurm_forward(app_process, local_port, timeout):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         app_exit = app_process.poll()
         if app_exit is not None:
             raise SystemExit(
                 f"Remote Nawia or Slurm exited before startup (exit code {app_exit})."
-            )
-        tunnel_exit = tunnel_process.poll()
-        if tunnel_exit is not None:
-            raise SystemExit(
-                f"SSH tunnel exited before Nawia became available (exit code {tunnel_exit})."
             )
 
         try:
@@ -200,18 +282,7 @@ def _wait_for_slurm_forward(app_process, tunnel_process, local_port, timeout):
 
 
 def _run_slurm(args):
-    remote_command = _slurm_start_command(args.remote_port)
-    app_command = [
-        "ssh",
-        "-n",
-        "-tt",
-        "-o",
-        "ExitOnForwardFailure=yes",
-        "-p",
-        str(args.ssh_port),
-        args.destination,
-        remote_command,
-    ]
+    app_command = _slurm_ssh_command(args)
 
     try:
         app_process = subprocess.Popen(
@@ -226,53 +297,32 @@ def _run_slurm(args):
     except OSError as error:
         raise SystemExit(f"Could not start SSH: {error}") from error
 
-    tunnel_process = None
-    app_exit = None
-    tunnel_exit = None
     try:
         print("Requesting a Slurm compute node and starting Nawia...")
-        node, username, output, _ = _read_slurm_node(app_process, args.slurm_timeout)
+        node, _, output, _ = _read_slurm_node(app_process, args.slurm_timeout)
         print(f"Allocated compute node: {node}")
+        print(
+            "Opening the SSH tunnel through the login server. On first connection, "
+            "verify the compute-node SSH host key before accepting it."
+        )
+        _wait_for_slurm_relay(app_process, output, args.startup_timeout)
         output_reader = threading.Thread(
             target=_display_ssh_output, args=(output,), daemon=True
         )
         output_reader.start()
 
-        print(
-            "Opening the SSH tunnel through the login server. "
-            "Enter your pier23 password again if prompted. On first connection, "
-            "verify the compute-node SSH host key before accepting it."
-        )
-        tunnel_command = _slurm_tunnel_command(args, node, username)
-        try:
-            tunnel_process = subprocess.Popen(tunnel_command)
-        except OSError as error:
-            raise SystemExit(f"Could not start SSH tunnel: {error}") from error
-
         url = f"http://127.0.0.1:{args.local_port}"
-        _wait_for_slurm_forward(
-            app_process,
-            tunnel_process,
-            args.local_port,
-            args.startup_timeout,
-        )
+        _wait_for_slurm_forward(app_process, args.local_port, args.startup_timeout)
         print(f"Nawia is available at {url}. Keep this terminal open while using it.")
         webbrowser.open(url)
-
-        while app_process.poll() is None and tunnel_process.poll() is None:
-            time.sleep(0.25)
-        app_exit = app_process.poll()
-        tunnel_exit = tunnel_process.poll()
+        exit_code = app_process.wait()
     finally:
-        for process in (tunnel_process, app_process):
-            if process is not None and process.poll() is None:
-                process.terminate()
-                process.wait()
+        if app_process.poll() is None:
+            app_process.terminate()
+            app_process.wait()
 
-    if app_exit:
-        raise SystemExit(f"Remote Nawia or Slurm exited with status {app_exit}.")
-    if tunnel_exit:
-        raise SystemExit(f"SSH tunnel exited with status {tunnel_exit}.")
+    if exit_code:
+        raise SystemExit(f"Remote Nawia or Slurm exited with status {exit_code}.")
 
 
 def run(args):
