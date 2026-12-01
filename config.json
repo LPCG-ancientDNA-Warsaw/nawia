@@ -2,7 +2,7 @@
   "database": {
     "db_name": "lpcgdb01",
     "host": "dbengine003.cent.uw.edu.pl",
-    "port": "5432",
+    "port": "22103",
     "type": "postgresql",
     "configuration" : 1,
     
