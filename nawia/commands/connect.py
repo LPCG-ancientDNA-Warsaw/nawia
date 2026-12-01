@@ -137,8 +137,6 @@ done
 node=$(head -n 1 "$node_file")
 node_user=$(id -un)
 printf '{_NODE_MARKER}%s\\t%s\\n' "$node" "$node_user"
-tail -n +1 -f "$app_log" &
-app_tail_pid=$!
 ssh_args=(ssh -v -E "$ssh_log" -N -o ExitOnForwardFailure=yes \\
   -o ConnectTimeout=15 -L "127.0.0.1:{relay_port}:127.0.0.1:{args.remote_port}" \\
   "$node_user@$node")
@@ -163,6 +161,8 @@ while ! grep -Fq "$ready_line" "$ssh_log"; do
   sleep 0.25
 done
 printf '%s\\n' '{_RELAY_MARKER}'
+tail -n +1 -f "$app_log" &
+app_tail_pid=$!
 wait "$ssh_pid"
 ssh_status=$?
 ssh_pid=

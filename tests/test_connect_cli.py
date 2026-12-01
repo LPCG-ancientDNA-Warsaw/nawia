@@ -39,6 +39,10 @@ class ConnectCommandTests(unittest.TestCase):
         self.assertIn("ssh -v -E", command[9])
         self.assertIn('"$node_user@$node"', command[9])
         self.assertIn("__NAWIA_RELAY_READY__", command[9])
+        self.assertLess(
+            command[9].index("__NAWIA_RELAY_READY__"),
+            command[9].index('tail -n +1 -f "$app_log"'),
+        )
 
     def test_adds_local_ssh_diagnostics_when_requested(self):
         args = SimpleNamespace(
