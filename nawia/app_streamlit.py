@@ -317,8 +317,8 @@ def get_backup_files(path, extension):
 
 ########################################## Initial page #################################################
 resources_dir = Path(__file__).resolve().parent / "resources"
-logo = resources_dir / "static" / "LPiGK_transparent.png"
-page_icon = resources_dir / "static" / "transparent_LPCG_logo.png"
+logo = resources_dir / "static" / "nawia_transparent.png"
+page_icon = resources_dir / "static" / "nawia_transparent_logo.png"
 
 st.set_page_config(page_title = "Nawia: Lab Database Portal", layout = "wide", page_icon = page_icon)
 st.logo(logo, size = "large", icon_image = page_icon)
@@ -328,9 +328,9 @@ with col1:
     st.image(logo, width = 800)
 with col2:
     st.markdown("#")
-    st.title("Nawia: Keep All Metadata Properly and Orderly Stored")
+    st.title("Nawia: aiding FAIR data management in aDNA research.")
     st.text("v0.1, by Flavia Leotta (2026)")
-st.subheader("", divider = 'orange')
+st.subheader("", divider = 'violet')
 
 ####################################### All the other pages ###############################################
 def home_page():
@@ -747,7 +747,11 @@ def sample_view():
 
     # Search for ID
     all_ids = db.get_column_values(table=id_info["base_table"], columns=id_info["column_name"], schema=selected_schema)
-    target_id = st.selectbox("Search for a Lab ID:", [""] + all_ids, placeholder = "Start typing an individual ID...", filter_mode = "prefix")
+    target_id = st.selectbox(
+        "Search for a Lab ID:",
+        [""] + all_ids,
+        placeholder="Start typing an individual ID...",
+    )
 
     if target_id:
         data = db.get_long_sample_details(target_id, project=selected_project, schema=selected_schema)

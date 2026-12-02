@@ -36,6 +36,9 @@ nawia --help
 If the command is not found, make sure Python's scripts directory is on `PATH`
 or reopen the terminal after installation.
 
+For a separate guide to the terminal CLI and browser pages, including
+screenshot placeholders, see the [Nawia user guide](./docs/user-guide.md).
+
 ## Database support and configuration
 
 Nawia currently connects to PostgreSQL. SQLite files can be created as backup
