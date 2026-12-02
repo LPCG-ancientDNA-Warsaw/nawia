@@ -80,6 +80,7 @@ class ConnectCommandTests(unittest.TestCase):
             stdout=io.StringIO(
                 "srun allocated node\n"
                 "fleotta@pier23.cent1.uw.edu.pl's password: "
+                "Remaining login banner\n"
                 "__NAWIA_NODE__ant009\tfleotta\n"
             ),
             poll=lambda: None,
@@ -91,7 +92,11 @@ class ConnectCommandTests(unittest.TestCase):
 
         reader.join(timeout=2)
         self.assertEqual((node, username), ("ant009", "fleotta"))
-        self.assertIn("fleotta@pier23.cent1.uw.edu.pl's password: ", displayed.getvalue())
+        self.assertIn(
+            "fleotta@pier23.cent1.uw.edu.pl's password: \n"
+            "Remaining login banner\n",
+            displayed.getvalue(),
+        )
 
     def test_waits_for_slurm_relay_ready_marker(self):
         process = Mock()
@@ -109,7 +114,7 @@ class ConnectCommandTests(unittest.TestCase):
             connect._wait_for_slurm_relay(process, output, 1)
         self.assertEqual(
             displayed.getvalue(),
-            "fleotta@ant009's password: waiting for SSH\n",
+            "fleotta@ant009's password: \nwaiting for SSH\n",
         )
 
     def test_slurm_relay_reports_ssh_exit_before_ready(self):

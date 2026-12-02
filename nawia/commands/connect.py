@@ -256,7 +256,7 @@ def _read_slurm_node(process, timeout):
             _write_ssh_output(line)
 
         if _is_ssh_prompt(pending):
-            _write_ssh_output(pending)
+            _write_ssh_output(pending + "\n")
             pending = ""
 
     raise SystemExit(
@@ -301,7 +301,7 @@ def _wait_for_slurm_relay(process, output, timeout):
             _write_ssh_output(line)
 
         if _is_ssh_prompt(pending):
-            _write_ssh_output(pending)
+            _write_ssh_output(pending + "\n")
             pending = ""
 
     raise SystemExit(f"SSH relay did not become ready within {timeout} seconds.")
